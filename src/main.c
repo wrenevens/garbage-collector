@@ -91,8 +91,11 @@ typedef struct Stack Stack;
 bool mark_value = true; // for rotating sense of mark bit after a gc cycle
 int object_cnt = 0; // to track, simulate the OUT OF MEMORY event
 myPtr* heap[MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC]; // to simulate the heap
-int heap_end = 0; // the end pointer of heap 
+int heap_cur = 0; // the cur pointer of heap, using for allocating 
 
+void init_heap();
+myPtr* alloc_myPtr();
+void free_myPtr(myPtr** ptr);
 
 void myPtr_init(myPtr* ptr, int data);
 myPtr* myPtr_alloc();
@@ -107,6 +110,7 @@ bool stack_push(Stack* st, myPtr* val);
 void stack_display(const Stack* st);
 
 void gc_start();
+
 
 // ==== stack implementation
 struct Stack{
@@ -140,17 +144,10 @@ void myPtr_init(myPtr* ptr, int data){
   }
 }
 
+// legacy code: was the abstraction layer for checking obj_cnt, now its just calling the alloc_myPtr()
+// for simulating heap
 myPtr* myPtr_alloc(){
-  if (object_cnt == MAX_OBJECT_COUNT_TO_TRIGGER_GC){
-    printf("[myPtr_alloc] object_cnt reachs max\n");
-    return NULL;
-  }
-  
-  myPtr* temp = (myPtr*)malloc(sizeof(myPtr));
-  if (temp != NULL){
-    heap[]
-    ++object_cnt;
-  }
+  myPtr* temp = alloc_myPtr();
   return temp;
 }
 
@@ -314,6 +311,96 @@ void display_mark_status(myPtr* root, int padding){
 
 // === 
 
+// == HEAP implementation
+
+void init_heap(){
+  for (int i = 0; i < MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC; ++i){
+    heap[i] = NULL;
+  }
+}
+
+// update heap cur at the first empty slot on heap
+void update_heap_cur(){
+  // right scanning from heap_cur
+  for (int i = heap_cur; i < MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC; ++i){
+    if (heap[i] == NULL){
+      printf("[update_heap_cur][right] found free slot at idx[%d]\n", i);
+      heap_cur = i;
+      return;
+    }
+  }
+  // left scanning from start
+  for (int i = 0; i < heap_cur; ++i){
+    if (heap[i] == NULL){
+      printf("[update_heap_cur][left] found free slot at idx[%d]\n", i);
+      heap_cur = i;
+      return;
+    }
+  }
+  printf("[update_heap_cur] can't found any free slot\n");
+  heap_cur = MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC;
+}
+
+// the abstraction for malloc and simulated heap
+myPtr* alloc_myPtr(){
+  // 1. Check if the object cnt is not at limit
+  if (object_cnt == MAX_OBJECT_COUNT_TO_TRIGGER_GC){
+    printf("[alloc_myPtr] OUT OF MEMORY\n");
+    return NULL; 
+  } 
+  
+  // 2. malloc the object
+  myPtr* ptr = (myPtr*)malloc(sizeof(myPtr));
+  if (ptr == NULL){
+    return NULL;
+  }
+  
+  // 3. finding empty slot inside heap
+  update_heap_cur();
+  
+  // 4. check if the heap cur status is valid
+  if (heap_cur >= MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC || heap_cur < 0){
+    printf("[alloc_myPtr] invalid heap_cur\n");
+    free(ptr);
+    return NULL;
+  }
+  
+  // 5. add the object to heap
+  heap[heap_cur] = ptr;
+  // 6. increase object cnt
+  ++object_cnt;
+  return ptr;
+}
+
+// free the requested ptr on heap and set its to NULL
+void free_myPtr(myPtr** ptr){
+  if (ptr == NULL || *ptr == NULL){
+    printf("[free_myPtr] the ptr is NULL or the *ptr is NULL\n");
+    return;
+  }
+  const int size = MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC;
+  bool found_flag = false;
+  for (int i = 0; i < size; ++i){
+    if (*ptr == heap[i]){
+      printf("[free_myPtr] heap.free[%d] for myPtr[%p].data[%d]\n", i, *ptr, (*ptr)->data);
+      if (!found_flag){
+        free(heap[i]);
+      }
+      found_flag = true;
+      heap[i] = NULL;
+    }
+  }
+  
+  // heap may have more than one ptrs points to the same requested ptr
+  if (found_flag){
+    *ptr = NULL;
+    return;
+  }
+
+  printf("[free_myPtr] CAN'T FOUND myPtr[%d] ON HEAP\n", (*ptr)->data);
+  free(*ptr);
+}
+
 // === 
 
 
@@ -387,7 +474,7 @@ int test_myPtr_Create_Add(){
   return 0;
 }
 
-int main() {
+int test_heap_add_free() {
   myPtr root;
   int pid = 0;
 
@@ -401,9 +488,52 @@ int main() {
   markFromRoots(&root);
   
   display_mark_status(&root, 0);
-
-  free(c1);
-  free(c2);
+  
+  free_myPtr(&c1);
+  free_myPtr(&c2);
 
   return 0;
+}
+
+bool isNoChildren(myPtr* root){
+  for (int i = 0; i < MAX_STACK_SIZE; ++i){
+    if (root->children[i] != NULL){
+      return false; 
+    }
+  }
+  return true;
+}
+
+void recursive_free(myPtr** root){
+  if (isNoChildren(*root)){
+    free_myPtr(root);
+  } 
+  
+  for (int i = 0; i < MAX_STACK_SIZE; ++i){
+    if ((*root)->children[i] == NULL){
+      continue;
+    }
+    recursive_free(&((*root)->children[i]));
+  }
+}
+
+int main() {
+ myPtr root;
+ int pid = 0;
+
+ myPtr_init(&root, pid++);
+
+ myPtr* ref = &root;
+ for (int i = 0; i < MAX_OBJECT_COUNT_TO_TRIGGER_GC - 1; ++i){
+   myPtr_add(ref, myPtr_create(pid++));
+   if (pid % 2 == 0){
+     ref = ref->children[0];
+   }
+ }
+
+ markFromRoots(&root);
+ display_mark_status(&root, 0);
+ 
+ ref = &root;
+ recursive_free(&ref);
 }
