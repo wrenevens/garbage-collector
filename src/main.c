@@ -51,11 +51,27 @@ void myPtr_init(myPtr* ptr, int data){
   ptr->data = data;
 }
 
+
+// when ends collect cycle, the mark_value rotate
+// isMarked() will check whether mark_flag == mark_value -> YES MARKED
+bool mark_value = true;
+void setMarked(myPtr* ptr){
+  ptr->mark_flag = mark_value;
+}
+
+bool isMarked(const myPtr* ptr){
+  return ptr->mark_flag == mark_value;
+}
+
+
 int main(){
   myPtr ptr;
   myPtr_init(&ptr, 10);
 
   printf("mark_flag: %d | data: %d\n", ptr.mark_flag, ptr.data);
-
+  setMarked(&ptr);
+  printf("mark_flag: %d | data: %d\n", ptr.mark_flag, ptr.data);
+  setMarked(&ptr);
+  printf("mark_flag: %d | data: %d\n | mark_value: %d", ptr.mark_flag, ptr.data, mark_value);
   return 0;
 }
