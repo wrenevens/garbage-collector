@@ -82,6 +82,8 @@ bool mark_value = true; // for rotating sense of mark bit after a gc cycle
 int object_cnt = 0; // to track, simulate the OUT OF MEMORY event
 
 void myPtr_init(myPtr* ptr, int data);
+myPtr* myPtr_alloc();
+myPtr* myPtr_create(int data);
 
 void setMarked(myPtr* ptr);
 bool isMarked(const myPtr* ptr);
@@ -91,6 +93,7 @@ void stack_init(Stack* st);
 bool stack_push(Stack* st, myPtr* val);
 void stack_display(const Stack* st);
 
+void gc_start();
 
 // ==== stack implementation
 struct Stack{
@@ -123,10 +126,31 @@ void myPtr_init(myPtr* ptr, int data){
   }
 }
 
+myPtr* myPtr_alloc(){
+  if (object_cnt == MAX_OBJECT_COUNT_TO_TRIGGER_GC){
+    printf("[myPtr_alloc] object_cnt reachs max\n");
+    return NULL;
+  }
+  
+  myPtr* temp = (myPtr*)malloc(sizeof(myPtr));
+  object_cnt += (int)(temp != NULL);
+  return temp;
+}
+
 // to allocate space and create ptr
 // TODO: this will be our entry to trigger Garbage Collector
+// if this returns NULL, its an ERROR
 myPtr* myPtr_create(int data){
-  myPtr* temp = (myPtr*)malloc(sizeof(myPtr));
+  printf("[myPtr_create] create myPtr[%d]\n", data);
+  myPtr* temp = myPtr_alloc();
+  if (temp == NULL){
+   gc_start(); // the garbage collector starts here 
+   myPtr* temp = myPtr_alloc();
+   if (temp == NULL){
+     printf("\n================ OUT OF MEMORY =====================\n");
+     return NULL;
+   }
+  }
   myPtr_init(temp, data);
 
   return temp;
@@ -135,6 +159,7 @@ myPtr* myPtr_create(int data){
 // add a child to ptr
 // not create anything
 bool myPtr_add(myPtr* ptr, myPtr* child){
+  printf("[myPtr_add] add myPtr[%d] to parent.myPtr[%d]\n", child->data, ptr->data);
   if (ptr->size == MAX_STACK_SIZE){
     return false;
   }
@@ -144,6 +169,7 @@ bool myPtr_add(myPtr* ptr, myPtr* child){
 
 // remove a child, and returns
 myPtr* myPtr_remove(myPtr* ptr, int idx){
+  printf("[myPtr_remove] remove ptr[%d] at index [i=%d]\n", ptr->data, idx);
   if (idx < 0 || idx >= ptr->size){
     return NULL;
   }
@@ -153,15 +179,25 @@ myPtr* myPtr_remove(myPtr* ptr, int idx){
 
 // when ends collect cycle, the mark_value rotate
 void setMarked(myPtr* ptr){
+  printf("[setMarked] myPtr[%d]: markValue[%d]\n", ptr->data, mark_value);
   ptr->mark_flag = mark_value;
 }
 
 // isMarked() will check whether mark_flag == mark_value -> YES MARKED
 bool isMarked(const myPtr* ptr){
+  printf("[isMarked] checking myPtr[%d].markflag[%d] == mark_value[%d]\n", ptr->data, ptr->mark_flag, mark_value);
   return ptr->mark_flag == mark_value;
 }
 
 // ==== stack implementation
+
+void stack_display(const Stack* st){
+  for (int i = 0; i < st->size; ++i){
+    printf("st[%d] = %d | ", i, st->data[i]->data);
+  }
+  printf("\n"); 
+}
+
 void stack_init(Stack* st){
   st->size = 0;
   
@@ -169,6 +205,7 @@ void stack_init(Stack* st){
   for (int i = 0; i < MAX_STACK_SIZE; ++i){
     st->data[i] = NULL; 
   }
+  printf("[stack_init] initliaze stack");
 }
 
 bool stack_push(Stack* st, myPtr* val){
@@ -177,6 +214,8 @@ bool stack_push(Stack* st, myPtr* val){
   }
   st->data[st->size] = val;
   ++st->size;
+  printf("[stack_push] st.size[%d] ", st->size);
+  stack_display(st);
   return true;
 }
 
@@ -185,15 +224,12 @@ myPtr* stack_pop(Stack* st){
     return NULL;
   }
   --st->size;
+  printf("[stack_pop] st.size[%d] ", st->size);
+  stack_display(st);
   return st->data[st->size - 1];
 }
 
-void stack_display(const Stack* st){
-  for (int i = 0; i < st->size; ++i){
-    printf("st[%d] = %d | ", i, st->data[i]->data);
-  }
-  printf("\n"); 
-}
+
 // ==== end of stack
 
 
@@ -205,15 +241,25 @@ void stack_display(const Stack* st){
 void mark(Stack* worklist){
   while (worklist->size != 0){
     myPtr* ptr = stack_pop(worklist);
-    myPtr* begin = (ptr->st).data;
-    myPtr* end = begin + (ptr->st).size;
-    for (myPtr* it = begin; it != end; ++it){
-
+    for (int i = 0; i < MAX_STACK_SIZE; ++i){
+      myPtr* child_ref = ptr->children[i];
+      if (child_ref != NULL && !isMarked(child_ref)){
+        setMarked(child_ref);
+        stack_push(worklist, child_ref);
+      }
     }
   }
 }
 
 // ==== mark end
+
+
+// === GARBAGE COLLECTOR START
+void gc_start(){
+  
+}
+
+// === GARBAGE COLLECTOR END
 
 int test_setMarked_markValue(){
   myPtr ptr;
@@ -256,8 +302,25 @@ int test_Stack_Init_Push(){
   return 0;
 }
 
-int main(){
+int test_myPtr_Create_Add(){
+  myPtr root;
+  int pid = 0;
+
+  myPtr_init(&root, pid++);
   
+  myPtr* c1 = myPtr_create(pid++);
+  myPtr* c2 = myPtr_create(pid++);
+
+  myPtr_add(&root, c1);
+  myPtr_add(c1, c2);
+
+
+  free(c1);
+  c1 = NULL;
+
+  free(c2);
+  c2 = NULL;
+
   return 0;
 }
 
