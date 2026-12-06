@@ -41,6 +41,16 @@
           if child_ptr != NULL && not isMarked(child_ptr):
             setMarked(child_ptr);
             add(worklist, child_ptr)
+
+
+            1 sweep(start, end):
+            <<2 scan ← start
+              3 while scan < end
+                4 if isMarked(scan)
+                  5
+                   unsetMarked(scan)
+                  6 else free(scan)
+                7 scan ← nextObject(scan)
 */
 
 
@@ -80,6 +90,9 @@ typedef struct Stack Stack;
 
 bool mark_value = true; // for rotating sense of mark bit after a gc cycle
 int object_cnt = 0; // to track, simulate the OUT OF MEMORY event
+myPtr* heap[MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC]; // to simulate the heap
+int heap_end = 0; // the end pointer of heap 
+
 
 void myPtr_init(myPtr* ptr, int data);
 myPtr* myPtr_alloc();
@@ -116,6 +129,7 @@ struct myPtr{
 };
 
 void myPtr_init(myPtr* ptr, int data){
+  printf("[myPtr_init] myPtr[addr%p] = data[%d]\n", ptr, data);
   ptr->mark_flag = false;
   ptr->data = data;
   ptr->size = 0;
@@ -133,7 +147,10 @@ myPtr* myPtr_alloc(){
   }
   
   myPtr* temp = (myPtr*)malloc(sizeof(myPtr));
-  object_cnt += (int)(temp != NULL);
+  if (temp != NULL){
+    heap[]
+    ++object_cnt;
+  }
   return temp;
 }
 
@@ -164,7 +181,7 @@ bool myPtr_add(myPtr* ptr, myPtr* child){
     return false;
   }
   ptr->children[ptr->size] = child;
-  --ptr->size;
+  ++ptr->size;
 }
 
 // remove a child, and returns
@@ -173,7 +190,7 @@ myPtr* myPtr_remove(myPtr* ptr, int idx){
   if (idx < 0 || idx >= ptr->size){
     return NULL;
   }
-
+  --ptr->size; 
   return ptr->children[idx];
 }
 
@@ -223,10 +240,14 @@ myPtr* stack_pop(Stack* st){
   if (st->size == 0){
     return NULL;
   }
+  
+  myPtr* result = st->data[st->size - 1];
   --st->size;
-  printf("[stack_pop] st.size[%d] ", st->size);
+
+  printf("[stack_pop] st.size[%d]  ptr.data[%d] | ", st->size, result->data);
   stack_display(st);
-  return st->data[st->size - 1];
+
+  return result;
 }
 
 
@@ -239,6 +260,7 @@ myPtr* stack_pop(Stack* st){
 // To get all children objects,
 // we need to traverse through all elements inside the `children` array from `myPtr`
 void mark(Stack* worklist){
+  printf("\n === MARK()=== \n");
   while (worklist->size != 0){
     myPtr* ptr = stack_pop(worklist);
     for (int i = 0; i < MAX_STACK_SIZE; ++i){
@@ -251,7 +273,48 @@ void mark(Stack* worklist){
   }
 }
 
+void markFromRoots(myPtr* root){
+  printf("\n === MARK_FROM_ROOTS ==== \n");
+  setMarked(root);
+  Stack worklist;
+  stack_init(&worklist);
+  for (int i = 0; i < MAX_STACK_SIZE; ++i){
+    myPtr* ref = root->children[i];
+    if (ref != NULL && !isMarked(ref)){
+      printf("[markFromRoots] children[%d].data[%d] = %p\n", i, ref->data, ref);
+      setMarked(ref);
+      stack_push(&worklist, ref);
+    }
+  }
+
+  mark(&worklist);
+}
+
 // ==== mark end
+
+// ==== TRAVERSE BIT VALUE
+void __recursive_display_mark_status(myPtr* root, int padding){
+  if (root->size == 0){
+    return;
+  }
+  for (int i = 0; i < MAX_STACK_SIZE; ++i){
+    myPtr* ref = root->children[i];
+    if (ref != NULL){
+      for (int p_j = 0; p_j < padding; ++p_j) printf("\t");
+      printf("myPtr[%d].mark_flag[%d]\n", ref->data, ref->mark_flag);
+      __recursive_display_mark_status(ref, padding + 1);
+    }
+  }
+}
+
+void display_mark_status(myPtr* root, int padding){
+  printf("\n======= MARK STATUS =======\n");
+  __recursive_display_mark_status(root, padding);
+}
+
+// === 
+
+// === 
 
 
 // === GARBAGE COLLECTOR START
@@ -324,4 +387,23 @@ int test_myPtr_Create_Add(){
   return 0;
 }
 
+int main() {
+  myPtr root;
+  int pid = 0;
 
+  myPtr_init(&root, pid++);
+  myPtr* c1 = myPtr_create(pid++);
+  myPtr* c2 = myPtr_create(pid++);
+
+  myPtr_add(&root, c1);
+  myPtr_add(&root, c2);
+
+  markFromRoots(&root);
+  
+  display_mark_status(&root, 0);
+
+  free(c1);
+  free(c2);
+
+  return 0;
+}
