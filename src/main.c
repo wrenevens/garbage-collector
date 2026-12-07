@@ -93,6 +93,9 @@ int object_cnt = 0; // to track, simulate the OUT OF MEMORY event
 myPtr* heap[MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC]; // to simulate the heap
 int heap_cur = 0; // the cur pointer of heap, using for allocating 
 
+bool update_cur(myPtr** arr, const int arr_size, int* cur);
+
+void update_heap_cur();
 void init_heap();
 myPtr* alloc_myPtr();
 void free_myPtr(myPtr** ptr);
@@ -130,6 +133,8 @@ struct myPtr{
 
   myPtr* children[MAX_STACK_SIZE];
   int size;
+
+  int cur; 
 };
 
 void myPtr_init(myPtr* ptr, int data){
@@ -137,6 +142,8 @@ void myPtr_init(myPtr* ptr, int data){
   ptr->mark_flag = false;
   ptr->data = data;
   ptr->size = 0;
+
+  ptr->cur = 0;
   
   // initialize all values in NULL
   for (int i = 0; i < MAX_STACK_SIZE; ++i){
@@ -174,11 +181,19 @@ myPtr* myPtr_create(int data){
 // not create anything
 bool myPtr_add(myPtr* ptr, myPtr* child){
   printf("[myPtr_add] add myPtr[%d] to parent.myPtr[%d]\n", child->data, ptr->data);
-  if (ptr->size == MAX_STACK_SIZE){
+  // 1. find the free slot to add
+  bool result = update_cur(ptr->children, MAX_STACK_SIZE, &ptr->cur);
+  // 2. if no free slot, return false
+  if (!result){
+    printf("[myPtr_add] parent.myPtr[%d] CAN'T HAVE child.myPtr[%d]\n", ptr->data, child->data);
     return false;
   }
-  ptr->children[ptr->size] = child;
+  
+  //3. If have free slot, add, return true
+  ptr->children[ptr->cur] = child;
   ++ptr->size;
+
+  return true;
 }
 
 // remove a child, and returns
@@ -313,6 +328,28 @@ void display_mark_status(myPtr* root, int padding){
 
 // == HEAP implementation
 
+bool update_cur(myPtr** arr, const int arr_size, int* cur){
+  // right scanning from heap_cur
+  for (int i = *cur; i < arr_size; ++i){
+    if (arr[i] == NULL){
+      printf("[update_cur][right] found free slot at idx[%d]\n", i);
+      *cur = i;
+      return true;
+    }
+  }
+  // left scanning from start
+  for (int i = 0; i < *cur; ++i){
+    if (arr[i] == NULL){
+      printf("[update_cur][left] found free slot at idx[%d]\n", i);
+      *cur = i;
+      return true;
+    }
+  }
+  printf("[update_cur] can't found any free slot\n");
+  *cur = MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC;
+  return false;
+}
+
 void init_heap(){
   for (int i = 0; i < MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC; ++i){
     heap[i] = NULL;
@@ -321,24 +358,8 @@ void init_heap(){
 
 // update heap cur at the first empty slot on heap
 void update_heap_cur(){
-  // right scanning from heap_cur
-  for (int i = heap_cur; i < MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC; ++i){
-    if (heap[i] == NULL){
-      printf("[update_heap_cur][right] found free slot at idx[%d]\n", i);
-      heap_cur = i;
-      return;
-    }
-  }
-  // left scanning from start
-  for (int i = 0; i < heap_cur; ++i){
-    if (heap[i] == NULL){
-      printf("[update_heap_cur][left] found free slot at idx[%d]\n", i);
-      heap_cur = i;
-      return;
-    }
-  }
-  printf("[update_heap_cur] can't found any free slot\n");
-  heap_cur = MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC;
+  printf("===[update_heap_cur]\n");
+  update_cur(heap, MAX_STACK_SIZE * MAX_OBJECT_COUNT_TO_TRIGGER_GC, &heap_cur);
 }
 
 // the abstraction for malloc and simulated heap
@@ -495,35 +516,25 @@ int test_heap_add_free() {
   return 0;
 }
 
-bool isNoChildren(myPtr* root){
-  for (int i = 0; i < MAX_STACK_SIZE; ++i){
-    if (root->children[i] != NULL){
-      return false; 
-    }
-  }
-  return true;
-}
-
-void recursive_free(myPtr** root){
-  if (isNoChildren(*root)){
-    free_myPtr(root);
-  } 
-  
+void recursive_free(myPtr** root){  
   for (int i = 0; i < MAX_STACK_SIZE; ++i){
     if ((*root)->children[i] == NULL){
       continue;
     }
     recursive_free(&((*root)->children[i]));
+    if ((*root)->children[i] == NULL){
+      --(*root)->size;
+    }
   }
+
+  free_myPtr(root);
 }
 
 int main() {
- myPtr root;
  int pid = 0;
+ myPtr* root = myPtr_create(pid++);
 
- myPtr_init(&root, pid++);
-
- myPtr* ref = &root;
+ myPtr* ref = root;
  for (int i = 0; i < MAX_OBJECT_COUNT_TO_TRIGGER_GC - 1; ++i){
    myPtr_add(ref, myPtr_create(pid++));
    if (pid % 2 == 0){
@@ -531,9 +542,10 @@ int main() {
    }
  }
 
- markFromRoots(&root);
- display_mark_status(&root, 0);
+ markFromRoots(root);
+ display_mark_status(root, 0);
  
- ref = &root;
+ ref = root;
  recursive_free(&ref);
+ return 0;
 }
